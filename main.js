@@ -2253,6 +2253,10 @@ module.exports = class RoamBacklinks extends Plugin {
       if (!plugin.unloaded) plugin.sweepSoon();
       return r;
     };
+    // 原生的 changed 是 debounce，搜索停下时 stopLoader 会调 changed.cancel()；包装要带上 cancel / run，
+    // 否则在反链搜索途中打开别的笔记会报 this.changed.cancel is not a function，笔记也打不开
+    wrapped.cancel = function () { if (typeof orig.cancel === "function") orig.cancel(); return wrapped; };
+    wrapped.run = function () { if (typeof orig.run === "function") return orig.run(); };
     this.undoOn(dom, () => { if (dom.changed === wrapped) dom.changed = orig; delete dom.__bdHooked; });
   }
 

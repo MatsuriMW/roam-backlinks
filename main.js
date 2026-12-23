@@ -2130,6 +2130,7 @@ module.exports = class RoamBacklinks extends Plugin {
       && dom.infinityScroll && typeof dom.infinityScroll.queueCompute === "function", "backlinks result list")) return;
     dom.__bdSorted = true;
     this.undoOn(dom, () => {
+      if (dom.__bdSortChanged && typeof dom.__bdSortChanged.cancel === "function") dom.__bdSortChanged.cancel();
       delete dom.onChange; delete dom.__bdSorted; delete dom.__bdSortChanged;
       this.eachFileDom(dom, (fd) => { fd.el.querySelectorAll(":scope > .bd-heads").forEach((x) => x.remove()); fd.el.removeClass("bd-year-fold", "bd-year-hidden"); });
       try { dom.onChange(); } catch (e) { /* 面板已关 */ }
@@ -2254,9 +2255,17 @@ module.exports = class RoamBacklinks extends Plugin {
       return r;
     };
     // 原生的 changed 是 debounce，搜索停下时 stopLoader 会调 changed.cancel()；包装要带上 cancel / run，
-    // 否则在反链搜索途中打开别的笔记会报 this.changed.cancel is not a function，笔记也打不开
-    wrapped.cancel = function () { if (typeof orig.cancel === "function") orig.cancel(); return wrapped; };
-    wrapped.run = function () { if (typeof orig.run === "function") return orig.run(); };
+    // 否则在反链搜索途中打开别的笔记会报 this.changed.cancel is not a function，笔记也打不开。
+    // 开启自定义排序时实际排队的是 dom.__bdSortChanged，需要一并转发。
+    wrapped.cancel = function () {
+      if (typeof orig.cancel === "function") orig.cancel();
+      if (dom.__bdSortChanged && typeof dom.__bdSortChanged.cancel === "function") dom.__bdSortChanged.cancel();
+      return wrapped;
+    };
+    wrapped.run = function () {
+      if (dom.__bdSortChanged && typeof dom.__bdSortChanged.run === "function") return dom.__bdSortChanged.run();
+      if (typeof orig.run === "function") return orig.run();
+    };
     this.undoOn(dom, () => { if (dom.changed === wrapped) dom.changed = orig; delete dom.__bdHooked; });
   }
 

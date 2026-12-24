@@ -1333,10 +1333,23 @@ module.exports = class RoamBacklinks extends Plugin {
     return l >= 0 ? l : this.offsetToLine(m, (m.__bdRange || {}).start);
   }
 
+  // Obsidian 1.16.2 移除了 FileResultDom.selfEl，回退查直接子元素 .tree-item-self
+  fileTitleEl(fd) {
+    if (!fd) return null;
+    return fd.selfEl || (fd.el && typeof fd.el.querySelector === "function" ? fd.el.querySelector(":scope > .tree-item-self") : null);
+  }
+  fileItemEl(fd) {
+    if (!fd) return null;
+    if (fd.el) return fd.el;
+    if (fd.containerEl) return fd.containerEl;
+    const title = this.fileTitleEl(fd);
+    return title && typeof title.closest === "function" ? (title.closest(".tree-item") || title) : null;
+  }
+
   // 文件标题行：只有标题文字（和折叠小三角）能点开文件，行里其他地方是空白，点了什么也不做
   // 只给行打个记号；点击由 onTitleRowClick 在 document 上统一接（插件卸载时监听跟着摘掉，行上不留处理器）
   shrinkTitleHitArea(fileDom) {
-    const row = fileDom && fileDom.selfEl;
+    const row = this.fileTitleEl(fileDom);
     if (!row) return;
     row.__bdFileDom = fileDom;
     row.addClass("bd-title-row");
@@ -2148,7 +2161,7 @@ module.exports = class RoamBacklinks extends Plugin {
         return relOf(b.file).score - relOf(a.file).score || a.file.basename.localeCompare(b.file.basename, LANG);
       });
       if (this.vChildren.hasChildren() || this.working) this.emptyStateEl.detach(); else this.el.appendChild(this.emptyStateEl);
-      plugin.markSections(this, relOf);
+      try { plugin.markSections(this, relOf); } catch (e) { console.error("[roam-backlinks] sort sections", e); }
       this.infinityScroll.queueCompute();
     };
     dom.__bdSortChanged = debounce(() => dom.onChange(), 0);
@@ -2200,13 +2213,17 @@ module.exports = class RoamBacklinks extends Plugin {
   }
 
   renderHeads(dom, fd, heads, why) {
-    fd.el.querySelectorAll(":scope > .bd-heads").forEach((el) => el.remove());
-    const title = fd.selfEl;
-    title.querySelectorAll(".bd-why").forEach((el) => el.remove());
-    if (why && why.length) {
-      const w = title.createSpan({ cls: "bd-why", text: why.join(" · ") });
-      const inner = title.querySelector(".tree-item-inner");
-      if (inner) inner.after(w);
+    const itemEl = this.fileItemEl(fd);
+    if (!itemEl) return;
+    itemEl.querySelectorAll(":scope > .bd-heads").forEach((el) => el.remove());
+    const title = this.fileTitleEl(fd);
+    if (title) {
+      title.querySelectorAll(".bd-why").forEach((el) => el.remove());
+      if (why && why.length) {
+        const w = title.createSpan({ cls: "bd-why", text: why.join(" · ") });
+        const inner = title.querySelector(".tree-item-inner");
+        if (inner) inner.after(w);
+      }
     }
     if (!heads.length) return;
     const box = createDiv({ cls: "bd-heads" });
@@ -2228,7 +2245,7 @@ module.exports = class RoamBacklinks extends Plugin {
         });
       }
     }
-    fd.el.insertBefore(box, fd.el.firstChild);
+    itemEl.insertBefore(box, itemEl.firstChild);
   }
 
   // ---------- 共现页面筛选 / 就地文字筛选 ----------
@@ -2361,7 +2378,7 @@ module.exports = class RoamBacklinks extends Plugin {
       if (!dom) continue;
       this.eachFileDom(dom, (fd) => {
         if (this.isWiki(fd)) {
-          const it = fd.selfEl && (fd.selfEl.closest(".tree-item") || fd.selfEl);
+          const it = this.fileItemEl(fd);
           if (it) it.addClass("bd-hidden");
           return;
         }
@@ -2374,7 +2391,7 @@ module.exports = class RoamBacklinks extends Plugin {
         }
         // 还没渲染的文件：按原始命中判断整个文件要不要藏
         if (!(fd.rendered && fd.vChildren && fd.vChildren._children.length)) anyVisible = this.virtualMatches(fd).some((m) => this.matchVisible(component, m));
-        const item = fd.selfEl && (fd.selfEl.closest(".tree-item") || fd.selfEl);
+        const item = this.fileItemEl(fd);
         // 开了大小写敏感：「提到当前文件名」里一条都对不上的文件整个藏起来
         if (item) item.toggleClass("bd-hidden", !anyVisible && (active || !!(fd.separateMatches && component.__bdCaseNames)));
       });
